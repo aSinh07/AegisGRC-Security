@@ -13,13 +13,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends nmap tshark sql
     && unzip /tmp/nuclei.zip nuclei -d /usr/local/bin && chmod 0755 /usr/local/bin/nuclei && rm /tmp/nuclei.zip \
     && TRIVY_VERSION=0.75.0 && curl --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 15 -fsSL -o /tmp/trivy.deb https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.deb \
     && dpkg -i /tmp/trivy.deb && rm /tmp/trivy.deb \
+    && for env in /opt/wapiti /opt/checkov /opt/semgrep; do \
+         if "$env/bin/pip" show Brotli >/dev/null 2>&1; then \
+           "$env/bin/pip" install --no-cache-dir --upgrade 'Brotli>=1.2.1'; \
+         fi; \
+       done \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
+# The runtime uses tsx directly. Remove the unused global npm distribution,
+# which bundles its own dependencies independently of the application lockfile.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 ENV NODE_ENV=production
 USER node
 EXPOSE 8080
-CMD ["sh","-c","if [ -n \"$DATABASE_URL\" ]; then npm run db:init; fi && npm start"]
+CMD ["sh","-c","if [ -n \"$DATABASE_URL\" ]; then node --import tsx scripts/init-db.ts; fi && exec node --import tsx src/server.ts"]

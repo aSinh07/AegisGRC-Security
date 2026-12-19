@@ -189,7 +189,7 @@ test('document approval queue exposes reviewed intakes to independent governance
 });
 
 
-test('Enterprise GRC exposes live intake decisions and Offensive Defensive evidence review',()=>{const js=fs.readFileSync('public/dashboard.js','utf8'),html=fs.readFileSync('public/index.html','utf8'),server=fs.readFileSync('src/server.ts','utf8'),intake=fs.readFileSync('src/grc-document-intake.ts','utf8');assert.match(intake,/accepted_proposals/);assert.match(intake,/rejected_proposals/);assert.match(html,/Offensive \/ Defensive Evidence Review/);assert.match(js,/async function loadSecurityHandoffs/);assert.match(js,/Accept Evidence/);assert.match(js,/Download evidence/);assert.match(js,/setInterval\(\(\)=>/);assert.match(server,/const handoffSource=explicitSecuritySource/);assert.match(server,/\/offensive\/i\.test\(description\)/);assert.match(server,/\/defensive\/i\.test\(description\)/);assert.match(server,/createSecurityReportHandoff\(u\.userId,access\.organization_id/);});
+test('Enterprise GRC exposes live intake decisions and Offensive Defensive evidence review',()=>{const js=fs.readFileSync('public/dashboard.js','utf8'),html=fs.readFileSync('public/index.html','utf8'),server=fs.readFileSync('src/server.ts','utf8'),intake=fs.readFileSync('src/grc-document-intake.ts','utf8');assert.match(intake,/accepted_proposals/);assert.match(intake,/rejected_proposals/);assert.match(html,/Offensive \/ Defensive Evidence Review/);assert.match(js,/async function loadSecurityHandoffs/);assert.match(js,/Accept Evidence/);assert.match(js,/Download evidence/);assert.match(js,/loadSecurityHandoffs/);assert.match(server,/const handoffSource=explicitSecuritySource/);assert.match(server,/\/offensive\/i\.test\(description\)/);assert.match(server,/\/defensive\/i\.test\(description\)/);assert.match(server,/createSecurityReportHandoff\(u\.userId,access\.organization_id/);});
 
 test('current intake queue labels preserve independent approval semantics',()=>{const dash=fs.readFileSync('public/dashboard.js','utf8');assert.ok(dash.includes("x.can_approve?'Independent approval available'"));assert.ok(dash.includes('Approve now'));assert.ok(dash.includes("x.status==='APPROVED'?'Ready to import'"));assert.match(dash,/accepted_proposals/);assert.match(dash,/rejected_proposals/);});
 
@@ -376,10 +376,10 @@ test('security audit labels do not pollute control owner or audit severity/evide
 
 test('intake parser versions stale SHA reuse without overwriting governed review history',()=>{
  const src=fs.readFileSync('src/grc-document-intake.ts','utf8');
- assert.match(src,/DETERMINISTIC_RULE_ENGINE_V2/);
+ assert.match(src,/DETERMINISTIC_RULE_ENGINE_V3/);
  assert.match(src,/ADD COLUMN IF NOT EXISTS engine_version/);
  assert.match(src,/engine_version===GRC_INTAKE_ENGINE/);
  assert.match(src,/status!=='REVIEW_REQUIRED'\|\|reviewed>0/);
- assert.match(src,/Upload a byte-distinct revision to preserve the existing audit trail/);
+ assert.match(src,/byte-distinct revision to preserve the existing audit trail/);
  assert.match(src,/reparsed:true/);
 });

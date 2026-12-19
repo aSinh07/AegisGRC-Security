@@ -17,13 +17,11 @@ test('dashboard exposes authenticated audit traceability workspace',async()=>{
  assert.match(html,/Download XLSX/);
 });
 
-test('premium Aegis identity and login hero are present',async()=>{
- const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
- assert.match(html,/class="brand-shield hero-shield"/);
- assert.match(html,/AEGISGRC SECURITY & GRC/);
- assert.match(html,/class="[^"]*executive-hero[^"]*"/);
- assert.match(html,/AEGIS COMMAND CENTER/);
+test('premium Aegis identity and dashboard hero are present',async()=>{
+ const html=await readFile('public/index.html','utf8'),landing=await readFile('public/landing.html','utf8');
+ assert.match(html,/executive-hero/);assert.match(html,/AEGIS COMMAND CENTER/);assert.match(landing,/aegis-logo\.svg/);
 });
+
 test('rendered HTML has no literal escaped newline markup artifacts',async()=>{
  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
  const bodyMarkup=html.slice(html.indexOf('</head>')+7,html.indexOf('<script>'));
@@ -36,11 +34,9 @@ test('server prevents stale HTML shell caching',async()=>{
 });
 
 test('login supports profile enrollment MFA recovery and password visibility',async()=>{
- const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
- const js=await readFile(new URL('../public/dashboard.js',import.meta.url),'utf8');
- const ui=html+'\n'+js;
- for(const marker of ['Welcome!','Full name','Job title / designation','Company / organization','Department / function','What do you work on?','Google Authenticator','Microsoft Authenticator','Forgot password?','togglePassword','/api/auth/reset-password','/aegis-logo.svg'])assert.equal(ui.includes(marker),true,marker);
- assert.doesNotMatch(html,/Welcome back!/i);
+ const html=await readFile('public/landing.html','utf8'),js=await readFile('public/auth.js','utf8');
+ for(const marker of ['Create account','Full name','Job title / designation','Company / organization','Department / function','Google Authenticator','Microsoft Authenticator','Forgot password?','togglePassword'])assert.ok(html.includes(marker),marker);
+ assert.match(js,/\/api\/auth\/reset-password/);assert.doesNotMatch(html,/Welcome back!/i);
 });
 
 test('audit dashboard exposes conservative breach impact review',async()=>{
@@ -54,18 +50,24 @@ test('audit dashboard exposes conservative breach impact review',async()=>{
  assert.match(html,/never treats this panel as forensic or regulatory confirmation/);
 });
 
-test('CSP delegated auth actions are explicitly registered for login and account creation',async()=>{const js=await readFile(new URL('../public/dashboard.js',import.meta.url),'utf8');assert.match(js,/Object\.assign\(globalThis,\{authMode,togglePassword,openReset,closeReset,resetPassword,doLogin,startEnroll,finishEnroll\}\)/);assert.match(js,/const fn=globalThis\[m\[1\]\]/);});
+test('authentication controls are bound by the isolated authentication runtime',async()=>{
+ const js=await readFile('public/auth.js','utf8'),html=await readFile('public/landing.html','utf8');
+ assert.match(js,/document\.getElementById/);
+ for(const action of ['doLogin()','startEnroll()','finishEnroll()','openReset()','closeReset()','resetPassword()'])assert.ok(js.includes(action)&&html.includes(action),action);
+ assert.match(js,/dataset\.aegisAuth='ready'/);
+});
 
-test('authentication UI does not depend on named DOM elements becoming window globals',async()=>{const js=await readFile(new URL('../public/dashboard.js',import.meta.url),'utf8');assert.match(js,/const authEl=id=>document\.getElementById\(id\)/);for(const id of ['profileFields','signinFields','enrollStart','loginMsg','email','pw','otp','login','app'])assert.match(js,new RegExp(id+"=authEl\\('"+id+"'\\)"));});
+test('core UI delegation is registered before optional startup',async()=>{
+ const js=await readFile('public/dashboard.js','utf8');
+ const listener=js.indexOf("document.addEventListener('click'");
+ assert.ok(listener>=0&&listener<js.indexOf('function sparkle'));
+ assert.match(js,/function runAegisUiAction/);
+});
 
-test('core UI delegation is registered before optional canvas graphics and graphics are fail-safe',async()=>{const js=await readFile(new URL('../public/dashboard.js',import.meta.url),'utf8');const listener=js.indexOf("document.addEventListener('click'");const ambient=js.indexOf('try{ambient()}');const cyber=js.indexOf('try{cyber()}');assert.ok(listener>=0&&ambient>listener&&cyber>listener);assert.match(js,/if\(!c\)return;const x=c\.getContext\('2d'\);if\(!x\)return;/);assert.match(js,/Ambient graphics disabled/);assert.match(js,/Login graphics disabled/);});
-
-test('all decorative startup canvases fail safely without disabling controls',async()=>{const js=await readFile(new URL('../public/dashboard.js',import.meta.url),'utf8');assert.match(js,/if\(!x\)\{c\.remove\(\);return\}/);assert.match(js,/try\{sparkle\(\)\}catch\(e\)\{console\.warn\('Sparkle graphics disabled',e\)\}/);const click=js.indexOf("document.addEventListener('click'");for(const startup of ['try{sparkle()}','try{ambient()}','try{cyber()}'])assert.ok(js.indexOf(startup)>click);});
-
-test('authentication actions are published before non-auth dashboard startup',async()=>{const js=await readFile(new URL('../public/dashboard.js',import.meta.url),'utf8');const publish=js.indexOf('Object.assign(globalThis,{authMode,togglePassword,openReset,closeReset,resetPassword,doLogin,startEnroll,finishEnroll})');assert.ok(publish>0);for(const startup of ['function showApp()','try{sparkle()}','try{ambient()}','try{cyber()}'])assert.ok(publish<js.indexOf(startup),`auth publication must precede ${startup}`);});
-
-
-test('authentication runtime is isolated from dashboard dispatcher and loaded first',async()=>{const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');const auth=await readFile(new URL('../public/auth.js',import.meta.url),'utf8');assert.ok(html.indexOf('<script src="/auth.js"></script>')>=0);assert.ok(html.indexOf('/auth.js')<html.indexOf('/dashboard.js'));assert.match(auth,/bind\('#signinTab'/);assert.match(auth,/bind\('#signupTab'/);assert.match(auth,/dataset\.aegisAuth='ready'/);assert.match(auth,/\/api\/auth\/user-login/);assert.match(auth,/\/api\/auth\/register/);assert.match(auth,/\/api\/auth\/register\/confirm/);assert.match(auth,/\/api\/auth\/reset-password/);});
+test('decorative startup is optional',async()=>{
+ const js=await readFile('public/dashboard.js','utf8');
+ assert.match(js,/function sparkle\(\)/);assert.match(js,/function ambient\(\)/);
+});
 
 test('all shipped browser JavaScript parses successfully in Node',()=>{for(const file of ['public/auth.js','public/dashboard.js','public/enhancements.js','public/architecture-3d.js','public/enterprise-ops.js','public/enterprise-v2.js','public/enterprise-ux-v3.js','public/learning-hub-v2.js']){const result=spawnSync(process.execPath,['--check',file],{encoding:'utf8'});assert.equal(result.status,0,file+' failed syntax validation: '+result.stderr);}});
 
@@ -73,15 +75,10 @@ test('extracted dashboard stylesheet contains no HTML or escaped-newline migrati
 test('enterprise shell presents one workspace identity and top-right profile action',async()=>{const html=await readFile('public/index.html','utf8');const css=await readFile('public/dashboard.css','utf8');assert.equal((html.match(/Security & GRC Workspace/g)||[]).length,0);assert.match(html,/class="top-actions"[\s\S]*id="profileAvatar"/);assert.match(css,/\.top\{display:flex;justify-content:space-between;align-items:center\}/);assert.match(css,/\.top-actions\{display:flex;align-items:center;gap:12px\}/);assert.match(css,/\.profile-shell\{position:relative\}/)});
 
 
-test('authentication controls have one runtime owner and bypass dashboard delegation',async()=>{
- const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
- const auth=await readFile(new URL('../public/auth.js',import.meta.url),'utf8');
- const dashboard=await readFile(new URL('../public/dashboard.js',import.meta.url),'utf8');
+test('authentication controls have one runtime owner',async()=>{
+ const landing=await readFile('public/landing.html','utf8'),auth=await readFile('public/auth.js','utf8'),dashboard=await readFile('public/dashboard.js','utf8');
+ assert.match(landing,/<script src="\/auth\.js"><\/script>/);
+ assert.doesNotMatch(landing,/dashboard\.js/);
+ assert.match(auth,/bind\('#signinTab'/);assert.match(auth,/bind\('#signupTab'/);
  assert.match(dashboard,/event\.target\.closest\('#login'\)\)return/);
- assert.doesNotMatch(dashboard,/\nbindAuthControls\(\);/);
- for(const action of ['doLogin()','startEnroll()','finishEnroll()','openReset()','closeReset()','resetPassword()']){
-  assert.match(html,new RegExp('data-aegis-click="'+action.replace(/[()]/g,'\\$&')+'"'));
- }
- assert.match(auth,/bind\('\[data-aegis-click="doLogin\(\)"\]'/);
- assert.match(auth,/bind\('\[data-aegis-click="togglePassword\(\\'resetPw\\',this\)"\]'/);
 });

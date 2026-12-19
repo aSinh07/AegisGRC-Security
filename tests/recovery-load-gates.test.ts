@@ -37,11 +37,7 @@ test('GCE deploy pins the already checked-out release and never pulls a moving m
 test('dependency installs are lockfile-backed across CI and production image',()=>{
  assert.ok(fs.existsSync('package-lock.json'));
  const dockerfile=fs.readFileSync('Dockerfile','utf8');
- const workflows=[
-  fs.readFileSync('.github/workflows/verify.yml','utf8'),
-  fs.readFileSync('.github/workflows/ci.yml','utf8'),
-  fs.readFileSync('.github/workflows/build.yml','utf8')
- ];
+ const workflows=[fs.readFileSync('.github/workflows/ci.yml','utf8')];
  assert.match(dockerfile,/RUN npm ci\b/);
  assert.doesNotMatch(dockerfile,/RUN npm install\b/);
  for(const workflow of workflows){

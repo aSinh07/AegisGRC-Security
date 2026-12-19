@@ -1,3 +1,4 @@
+import {initAutomationEvidenceBridge,createEvidenceConnector,listEvidenceConnectors,revokeEvidenceConnector,receiveAutomationEvidence} from './automation-evidence-bridge.js';
 import {initPrivacyOperations,privacyDashboard,createProcessingActivity,createPrivacyRequest,verifyPrivacyRequest,closePrivacyRequest,recordConsent,withdrawConsent,createPrivacyBreach,updatePrivacyBreach,createPrivacyControlTest,reviewPrivacyControlTest,createPrivacyLegalRegisterEntry,reviewPrivacyLegalRegisterEntry,createPrivacyNotice,approvePrivacyNotice,retirePrivacyNotice} from './privacy-operations.js';
 import 'dotenv/config';
 import express from 'express';
@@ -112,7 +113,7 @@ await initBusinessContinuity();
 await initPolicyGovernance();
 await initKnowledgeSources();
 await initAuditManagement();
-await initEvidenceEngine();
+await initEvidenceEngine();await initAutomationEvidenceBridge();
 await initIssueRiskCapa();
 await initGrcOperations();
 await initGrcAutomation();
@@ -146,7 +147,7 @@ app.use((req,res,next)=>{
  if(unsafe&&String(req.headers['sec-fetch-site']||'').toLowerCase()==='cross-site')return res.status(403).json({error:'Cross-site state-changing requests are not allowed'});
  next();
 });
-app.use(express.json({limit:'1mb'}));
+app.use((req,res,next)=> (req.method==='POST'&&/^\/api\/automation\/evidence\//.test(req.path) ? express.json({limit:'3mb'}) : express.json({limit:'1mb'}))(req,res,next));
 app.use('/api',(req,res,next)=>{
  const supplied=String(req.headers['x-request-id']||'').trim();
  const requestId=/^[A-Za-z0-9._:-]{8,128}$/.test(supplied)?supplied:crypto.randomUUID();
@@ -194,6 +195,12 @@ app.post('/api/auth/reset-password',async(req,res)=>{try{const email=String(req.
 }catch(e:any){res.status(400).json({error:e.message})}});
 app.post('/api/auth/logout',async(req,res)=>{const token=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('aegis_auth='))?.slice(11)||'';logout(token);const ut=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('aegis_user='))?.slice(11)||'';await userLogout(ut);res.setHeader('Set-Cookie',['aegis_auth=; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Path=/','aegis_user=; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Path=/']);res.json({ok:true})});
 app.get('/api/auth/status',async(req,res)=>{const ut=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('aegis_user='))?.slice(11)||'';res.json({authenticated:Boolean(await userSession(ut)),configured:true,legacyAdminConfigured:authConfigured()})});
+app.post('/api/automation/evidence/:orgId/:connectorId',async(req,res)=>{try{
+ const key='automation-evidence:'+String(req.ip)+':'+req.params.orgId+':'+req.params.connectorId;
+ if(!await consumeRateLimit(key,120,1))return res.status(429).json({error:'Rate limit exceeded'});
+ const auth=String(req.headers.authorization||''),token=auth.startsWith('Bearer ')?auth.slice(7).trim():'';
+ res.status(202).json(await receiveAutomationEvidence(req.params.orgId,req.params.connectorId,token,req.body));
+}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
 app.post('/api/security/telemetry/wazuh/:orgId/:sourceKey',async(req,res)=>{try{const auth=String(req.headers.authorization||'');const token=auth.startsWith('Bearer ')?auth.slice(7).trim():'';const rateKey='telemetry:wazuh:'+String(req.ip||req.socket?.remoteAddress||'unknown')+':'+req.params.orgId+':'+req.params.sourceKey;if(!await consumeRateLimit(rateKey,1200,1))return res.status(429).json({error:'Telemetry ingestion rate limit exceeded'});const out=await ingestWazuhTelemetry(req.params.orgId,req.params.sourceKey,token,req.body);res.status(202).json(out)}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
 app.use('/api',async(req,res,next)=>{if(['/ready','/auth/login','/auth/user-login','/auth/register','/auth/register/confirm','/auth/reset-password','/auth/status'].includes(req.path))return next();const ut=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('aegis_user='))?.slice(11)||'';if(!await userSession(ut))return res.status(401).json({error:'User login required'});next()});
 app.get('/api/auth/profile',async(req,res)=>{const ut=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('aegis_user='))?.slice(11)||'';const profile=await userSession(ut);if(!profile)return res.status(401).json({error:'User session required'});res.json({profile})});
@@ -372,6 +379,9 @@ app.get('/api/grc/assessments/:assessmentId/audit-package.:format',async(req,res
 app.get('/api/grc/assessments/:assessmentId/traceability',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});res.json(await assessmentTrace(u.userId,req.params.assessmentId))}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
 app.get('/api/grc/assessments/:assessmentId/correlated-findings',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});await requireAssessmentAccess(u.userId,req.params.assessmentId);const {correlateFindings,correlationSummary}=await import('./finding-correlation.js');const fs=await db.findingsForAssessment(req.params.assessmentId);res.json({assessmentId:req.params.assessmentId,summary:correlationSummary(fs),groups:correlateFindings(fs),assurance:'Advisory correlation; original evidence and findings remain immutable inputs and analyst confirmation is required.'})}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
 app.get('/api/grc/organizations/:orgId/evidence',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});res.json({evidence:await listEvidence(u.userId,req.params.orgId)})}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
+app.get('/api/grc/organizations/:orgId/evidence-connectors',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});res.json({connectors:await listEvidenceConnectors(u.userId,req.params.orgId)})}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
+app.post('/api/grc/organizations/:orgId/evidence-connectors',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});res.setHeader('Cache-Control','no-store');res.status(201).json(await createEvidenceConnector(u.userId,req.params.orgId,String(req.body?.requestId||''),String(req.body?.name||'')))}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
+app.post('/api/grc/organizations/:orgId/evidence-connectors/:id/revoke',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});res.json(await revokeEvidenceConnector(u.userId,req.params.orgId,req.params.id))}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
 app.post('/api/grc/organizations/:orgId/evidence-requests',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});res.status(201).json(await createEvidenceRequest(u.userId,req.params.orgId,req.body||{}))}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
 app.post('/api/grc/organizations/:orgId/evidence-requests/:requestId/versions',async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});res.status(201).json(await submitEvidence(u.userId,req.params.orgId,req.params.requestId,req.body||{}))}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});
 app.post('/api/grc/organizations/:orgId/evidence-requests/:requestId/upload',upload.single('evidence'),async(req,res)=>{try{const u=await currentUser(req);if(!u)return res.status(401).json({error:'User session required'});if(!req.file)return res.status(400).json({error:'Evidence file is required'});res.status(201).json(await submitVerifiedEvidence(u.userId,req.params.orgId,req.params.requestId,{contentType:req.file.mimetype,sourceRef:req.file.originalname,metadata:{originalName:req.file.originalname}},req.file.buffer))}catch(e:any){res.status(e.statusCode||400).json({error:e.message})}});

@@ -76,15 +76,21 @@ export async function submitEvidence(userId:string,orgId:string,requestId:string
   await client.query('COMMIT');return row;
  }catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
 }
-export async function submitVerifiedEvidence(userId:string,orgId:string,requestId:string,input:any,bytes:Buffer){
+export async function submitVerifiedEvidence(userId:string,orgId:string,requestId:string,input:any,bytes:Buffer,automation?:{connectorId:string;deliveryId:string}){
  await requireOrgPermission(userId,orgId,'manageControl');if(!Buffer.isBuffer(bytes)||bytes.length<1)throw new Error('Evidence file bytes are required');
  const sha=crypto.createHash('sha256').update(bytes).digest('hex'),contentType=String(input.contentType||'application/octet-stream').slice(0,255);
  const client=await pool.connect();
  try{await client.query('BEGIN');const req=(await client.query('SELECT * FROM grc_evidence_requests WHERE id=$1 AND organization_id=$2 FOR UPDATE',[requestId,orgId])).rows[0];if(!req)throw Object.assign(new Error('Evidence request not found'),{statusCode:404});
   if(req.owner_user_id&&req.owner_user_id!==userId){const m=await requireOrgPermission(userId,orgId,'manageControl');if(!['ORG_ADMIN','GRC_MANAGER','GRC_ANALYST'].includes(m.role))throw Object.assign(new Error('Evidence owner or GRC manager required'),{statusCode:403})}
+  if(automation){
+   const connector=(await client.query('SELECT id FROM grc_automation_evidence_connectors WHERE id=$1 AND organization_id=$2 AND request_id=$3 AND created_by=$4 AND revoked_at IS NULL FOR SHARE',[automation.connectorId,orgId,requestId,userId])).rows[0];
+   if(!connector)throw Object.assign(new Error('Connector revoked or outside evidence scope'),{statusCode:401});
+   const prior=(await client.query("SELECT * FROM grc_evidence_versions WHERE evidence_request_id=$1 AND metadata->>'connectorId'=$2 AND metadata->>'deliveryId'=$3",[requestId,automation.connectorId,automation.deliveryId])).rows[0];
+   if(prior){if(prior.sha256!==sha)throw Object.assign(new Error('Delivery ID already used with different content'),{statusCode:409});await client.query('COMMIT');return prior}
+  }
   const objectId=crypto.randomUUID();const obj=(await client.query(`INSERT INTO grc_evidence_objects(id,organization_id,sha256,byte_size,content_type,content,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(organization_id,sha256) DO UPDATE SET sha256=EXCLUDED.sha256 RETURNING id`,[objectId,orgId,sha,bytes.length,contentType,bytes,userId])).rows[0];
   const v=Number((await client.query('SELECT COALESCE(max(version),0)+1 v FROM grc_evidence_versions WHERE evidence_request_id=$1',[requestId])).rows[0].v),versionId=crypto.randomUUID();
-  const row=(await client.query(`INSERT INTO grc_evidence_versions(id,evidence_request_id,version,source_type,source_ref,sha256,content_type,byte_size,metadata,integrity_status,verified_at,submitted_by,object_id) VALUES($1,$2,$3,'UPLOAD',$4,$5,$6,$7,$8,'SERVER_VERIFIED',now(),$9,$10) RETURNING *`,[versionId,requestId,v,input.sourceRef||null,sha,contentType,bytes.length,input.metadata||{},userId,obj.id])).rows[0];
+  const row=(await client.query(`INSERT INTO grc_evidence_versions(id,evidence_request_id,version,source_type,source_ref,sha256,content_type,byte_size,metadata,integrity_status,verified_at,submitted_by,object_id) VALUES($1,$2,$3,$11,$4,$5,$6,$7,$8,'SERVER_VERIFIED',now(),$9,$10) RETURNING *`,[versionId,requestId,v,input.sourceRef||null,sha,contentType,bytes.length,automation?{connectorId:automation.connectorId,deliveryId:automation.deliveryId}:input.metadata||{},userId,obj.id,automation?'API':'UPLOAD'])).rows[0];
   await client.query("UPDATE grc_evidence_requests SET status='SUBMITTED',updated_at=now() WHERE id=$1",[requestId]);await evidenceEvent(client,orgId,requestId,row.id,'SERVER_VERIFIED_UPLOAD',userId,{version:v,sha256:sha,byteSize:bytes.length,objectId:obj.id});
   await client.query('COMMIT');return row;
  }catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}

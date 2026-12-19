@@ -13,8 +13,8 @@ test('premium workspace keeps reports contextual and profile driven',()=>{
  assert.match(ui,/Download Defensive Security Report/);
  assert.match(ui,/profileAvatar/);
  assert.match(ui,/\/api\/auth\/profile/);
- assert.match(ui,/department:department\.value/);
- assert.match(ui,/workProfile:workProfile\.value/);
+ assert.match(fs.readFileSync('public/auth.js','utf8'),/department:els\.department\.value/);
+ assert.match(fs.readFileSync('public/auth.js','utf8'),/workProfile:els\.workProfile\.value/);
 });
 
 test('onboarding metadata is descriptive and does not replace RBAC role',()=>{

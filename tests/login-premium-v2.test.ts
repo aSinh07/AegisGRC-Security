@@ -1,1 +1,10 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';test('premium login is colorful responsive and authentication-safe',async()=>{const [h,c]=await Promise.all([readFile('public/index.html','utf8'),readFile('public/login-premium-v2.css','utf8')]);assert.match(h,/login-premium-v2\.css/);assert.match(h,/EVIDENCE-FIRST ENTERPRISE ASSURANCE/);for(const x of ['auth-cyan','auth-violet','auth-pink','login-proof','prefers-reduced-motion'])assert.equal(c.includes(x),true,x);for(const x of ['doLogin()','startEnroll()','finishEnroll()','openReset()'])assert.equal(h.includes(x),true,x)});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+test('public login uses responsive styling and isolated authentication controls',async()=>{
+ const h=await readFile('public/landing.html','utf8'),css=await readFile('public/login-public-premium.css','utf8'),auth=await readFile('public/auth.js','utf8');
+ assert.match(h,/login-public-premium\.css/);
+ assert.match(css,/@media/);
+ for(const x of ['doLogin()','startEnroll()','finishEnroll()','openReset()']){assert.ok(h.includes(x),x);assert.ok(auth.includes(x),x)}
+ assert.match(h,/\/auth\.js/);
+});

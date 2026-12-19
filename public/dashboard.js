@@ -486,3 +486,22 @@ document.addEventListener('click', function (e) {
 });
 
 document.querySelector('[data-ai-mode="beginner"]')?.classList.add('active');
+
+// Explicitly expose workflow actions used by the workspace dispatcher.
+Object.assign(globalThis,{offensiveGo,offensiveContinue,defensiveGo,defensiveContinue,serialGo,serialContinue,serialOpenAdvanced,registerWazuhTelemetrySource,loadOperationalDefensive});
+
+async function loadAutomationConnectors(){
+ const box=document.getElementById('automationConnectorList');if(!box||!activeGrcOrg)return;
+ try{const d=await jf('/api/grc/organizations/'+encodeURIComponent(activeGrcOrg)+'/evidence-connectors');box.replaceChildren();
+ for(const c of d.connectors||[]){const row=document.createElement('p');row.textContent=c.name+' · '+(c.revoked_at?'Revoked':c.last_success_at?'Last delivery '+c.last_success_at:'Awaiting delivery');
+ if(!c.revoked_at){const b=document.createElement('button');b.className='btn alt';b.textContent='Revoke';b.onclick=async()=>{if(!confirm('Revoke this connector?'))return;try{await jf('/api/grc/organizations/'+encodeURIComponent(activeGrcOrg)+'/evidence-connectors/'+encodeURIComponent(c.id)+'/revoke',{method:'POST'});await loadAutomationConnectors()}catch(e){alert(e.message)}};row.append(' ',b)}box.append(row)}
+ }catch(e){box.textContent=e.message}
+}
+async function createAutomationConnector(){
+ const output=document.getElementById('automationConnectorSecret'),requestId=document.getElementById('grcEvidenceRequest')?.value,name=document.getElementById('automationConnectorName')?.value;
+ if(!activeGrcOrg||!requestId||!name){output.textContent='Select an organization and evidence request, then enter a collector name.';return}
+ try{const d=await jf('/api/grc/organizations/'+encodeURIComponent(activeGrcOrg)+'/evidence-connectors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId,name})});
+ output.textContent='Copy this token now. It is displayed once.\nEndpoint: '+location.origin+'/api/automation/evidence/'+activeGrcOrg+'/'+d.id+'\nBearer token: '+d.token;await loadAutomationConnectors()
+ }catch(e){output.textContent=e.message}
+}
+Object.assign(globalThis,{loadAutomationConnectors,createAutomationConnector});
